@@ -61,7 +61,32 @@ class OnlineEngine(private val p: Prefs) {
         else throw RuntimeException("الملف كبير كتير (أكتر من 24MB)")
 
     // ------------------------------------------------------------- Groq
+    private fun isArabic(lang: Lang) = lang.whisper == "ar"
+
+    /** نسبة الحروف اللاتينية بالنص (إذا Whisper كتب العربي بحروف إنكليزية) */
+    private fun latinRatio(t: String): Double {
+        val letters = t.filter { it.isLetter() }
+        if (letters.isEmpty()) return 0.0
+        return letters.count { it in 'a'..'z' || it in 'A'..'Z' }.toDouble() / letters.length
+    }
+
     private fun groq(wav: ByteArray, lang: Lang, context: String, filename: String, mime: String): Caption {
+        if (!isArabic(lang)) return groqOnce(wav, lang, context, filename, mime, p.groqModel, true)
+        // للعربي واللبناني: الموديل الكبير (أدق) وبلا سياق قديم ممكن يكون غلط
+        val arabicCtx = context.filter { it in '\u0600'..'\u06FF' || it == ' ' }
+        var c = groqOnce(wav, lang, arabicCtx, filename, mime, "whisper-large-v3", true)
+        if (c.text.isNotEmpty() && latinRatio(c.text) > 0.4) {
+            // كتب بحروف لاتينية: منجرّب Gemini، وإلا منعيد بلا prompt
+            c = try {
+                if (p.geminiKey.isNotBlank()) gemini(wav, lang, mime)
+                else groqOnce(wav, lang, "", filename, mime, "whisper-large-v3", false)
+            } catch (_: Exception) { c }
+        }
+        return c
+    }
+
+    private fun groqOnce(wav: ByteArray, lang: Lang, context: String, filename: String, mime: String,
+                         model: String, usePrompt: Boolean): Caption {
         val boundary = "----tafrigh${System.currentTimeMillis()}"
         val conn = (URL("https://api.groq.com/openai/v1/audio/transcriptions")
             .openConnection() as HttpURLConnection).apply {
@@ -73,16 +98,17 @@ class OnlineEngine(private val p: Prefs) {
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
         val fields = linkedMapOf(
-            "model" to p.groqModel,
+            "model" to model,
             "response_format" to "verbose_json",
             "temperature" to "0",
         )
         lang.whisper?.let { fields["language"] = it }
         val prompt = buildString {
             if (lang.id == "lb") append(lebanesePrompt).append(' ')
+            else if (lang.id == "ar") append("نص عربي: ")
             append(context.takeLast(180))
         }.trim()
-        if (prompt.isNotEmpty()) fields["prompt"] = prompt
+        if (usePrompt && prompt.isNotEmpty()) fields["prompt"] = prompt
 
         DataOutputStream(conn.outputStream).use { out ->
             for ((k, v) in fields) {
@@ -164,10 +190,27 @@ class OnlineEngine(private val p: Prefs) {
 
 النص:
 ${transcript.takeLast(15000)}"""
-        return if (p.geminiKey.isNotBlank()) {
-            geminiCall(p.geminiModel, JSONObject().put("contents", JSONArray().put(
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))))
-        } else {
+        var lastErr: Exception? = null
+        // منجرّب كذا موديل لحد ما واحد يزبط
+        if (p.geminiKey.isNotBlank()) {
+            for (m in listOf(p.geminiModel, "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite").distinct()) {
+                try {
+                    val r = geminiCall(m, JSONObject().put("contents", JSONArray().put(
+                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))))
+                    if (r.isNotBlank()) return r
+                } catch (e: Exception) { lastErr = e }
+            }
+        }
+        if (p.groqKey.isNotBlank()) {
+            for (m in listOf(p.summaryModelGroq, "openai/gpt-oss-120b", "llama-3.3-70b-versatile").distinct()) {
+                try { return groqChat(m, prompt) } catch (e: Exception) { lastErr = e }
+            }
+        }
+        throw lastErr ?: RuntimeException("ما في مفتاح")
+    }
+
+    private fun groqChat(model: String, prompt: String): String {
+        return run {
             val conn = (URL("https://api.groq.com/openai/v1/chat/completions")
                 .openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -178,7 +221,7 @@ ${transcript.takeLast(15000)}"""
                 setRequestProperty("Authorization", "Bearer ${p.groqKey}")
             }
             val req = JSONObject()
-                .put("model", p.summaryModelGroq)
+                .put("model", model)
                 .put("temperature", 0.2)
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
             conn.outputStream.use { it.write(req.toString().toByteArray(Charsets.UTF_8)) }

@@ -72,7 +72,9 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putString("groqModel", v.trim()).apply()
 
     var geminiModel: String
-        get() = sp.getString("geminiModel", "gemini-2.5-flash")!!
+        get() = sp.getString("geminiModel", "")!!.let {
+            if (it.isBlank() || it.startsWith("gemini-2")) "gemini-flash-latest" else it
+        }
         set(v) = sp.edit().putString("geminiModel", v.trim()).apply()
 
     var summaryModelGroq: String
