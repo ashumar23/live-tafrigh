@@ -11,14 +11,24 @@ android {
         applicationId = "com.tafrigh.live"
         minSdk = 29          // Android 10: أقل نسخة بتسمح نسمع صوت البرامج التانية
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    // مفتاح توقيع ثابت: هيك التحديثات بتنزل فوق النسخة القديمة
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("tafrigh.keystore")
+            storePassword = "tafrigh123"
+            keyAlias = "tafrigh"
+            keyPassword = "tafrigh123"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 

@@ -129,9 +129,8 @@ class CaptionService : Service(), OverlayActions {
             offline = OfflineEngine(this, lang,
                 onPartial = { t -> main.post { partial = t; refresh() } },
                 onFinal = { t -> main.post { partial = ""; addCaption(t) } },
-                onError = { msg -> main.post { overlay?.setDetected(msg) } },
+                onStatus = { msg -> main.post { overlay?.setDetected(msg) } },
             ).also { it.start() }
-            overlay?.setDetected("أوفلاين")
         } else {
             useOnline = true
             online = OnlineEngine(p)
