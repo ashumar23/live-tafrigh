@@ -17,6 +17,8 @@ import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import java.io.OutputStream
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * تفريغ بمحرّك التليفون نفسو (بلا مفتاح API). بدو Android 13+.
@@ -43,6 +45,23 @@ class OfflineEngine(
     private var downloadTried = false
     private var errorsInRow = 0
 
+    // الصوت بيروح عالمحرّك من خيط لحالو: إذا المحرّك علق، التسجيل ما بيعلق معو
+    private val queue = ArrayBlockingQueue<ByteArray>(60)
+    @Volatile private var lastAlive = 0L
+    private var writer: Thread? = null
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!running) return
+            // إذا المحرّك سكت أكتر من 8 ثواني (أو علق) منعيد تشغيلو لحالنا
+            if (System.currentTimeMillis() - lastAlive > 8000) {
+                lastAlive = System.currentTimeMillis()
+                restart()
+            }
+            main.postDelayed(this, 2000)
+        }
+    }
+
     /** لغات بديلة: كل تليفون بيدعم أسماء مختلفة للعربي */
     private val candidates: List<String> = when (lang.id) {
         "lb" -> listOf("ar-LB", "ar-SA", "ar-AE", "ar-EG", "ar-JO", "ar-XA", "ar")
@@ -53,11 +72,23 @@ class OfflineEngine(
 
     fun start() {
         running = true
+        lastAlive = System.currentTimeMillis()
+        writer = Thread({
+            while (running) {
+                val b = try { queue.poll(500, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { null } ?: continue
+                val o = out ?: continue
+                try { o.write(b) } catch (_: Exception) { if (out === o) out = null }
+            }
+        }, "recognizer-writer").also { it.start() }
         main.post { decide() }
+        main.postDelayed(watchdog, 4000)
     }
 
     fun stop() {
         running = false
+        main.removeCallbacks(watchdog)
+        writer?.interrupt()
+        queue.clear()
         try { out?.close() } catch (_: Exception) {}
         out = null
         main.post {
@@ -70,17 +101,13 @@ class OfflineEngine(
 
     /** بينادى من خيط التسجيل */
     fun feed(buf: ShortArray, n: Int) {
-        val o = out ?: return
+        if (out == null) return
         val bytes = ByteArray(n * 2)
         for (i in 0 until n) {
             bytes[i * 2] = (buf[i].toInt() and 0xff).toByte()
             bytes[i * 2 + 1] = (buf[i].toInt() shr 8 and 0xff).toByte()
         }
-        try {
-            o.write(bytes)
-        } catch (_: Exception) {
-            out = null
-        }
+        if (!queue.offer(bytes)) { queue.poll(); queue.offer(bytes) }   // ما منعلق أبداً
     }
 
     // ------------------------------------------------------------------ اختيار المحرّك
@@ -190,9 +217,9 @@ class OfflineEngine(
         val pipe = ParcelFileDescriptor.createPipe()
         out = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onReadyForSpeech(params: Bundle?) { lastAlive = System.currentTimeMillis() }
+            override fun onBeginningOfSpeech() { lastAlive = System.currentTimeMillis() }
+            override fun onRmsChanged(rmsdB: Float) { lastAlive = System.currentTimeMillis() }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -246,6 +273,7 @@ class OfflineEngine(
     private fun restart() {
         try { out?.close() } catch (_: Exception) {}
         out = null
+        queue.clear()
         if (running) main.post { open() }
     }
 

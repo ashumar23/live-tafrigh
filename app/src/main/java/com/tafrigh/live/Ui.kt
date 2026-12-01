@@ -24,6 +24,17 @@ object Ui {
     val MUTED = Color.parseColor("#8A8FA8")
     val BORDER = Color.parseColor("#E6E8F0")
 
+    val TEXT_COLORS = listOf(
+        Color.WHITE, Color.parseColor("#141A3C"), Color.parseColor("#FFE066"), Color.parseColor("#80FFAB"),
+        Color.parseColor("#7DD3FC"), Color.parseColor("#FF8A80"), Color.parseColor("#C4B5FD"),
+        Color.parseColor("#FDBA74"), Color.parseColor("#4B5CF0"),
+    )
+    val BG_COLORS = listOf(
+        Color.parseColor("#1F2670"), Color.parseColor("#0F1238"), Color.parseColor("#4B5CF0"),
+        Color.BLACK, Color.parseColor("#1B4332"), Color.parseColor("#4A1942"),
+        Color.parseColor("#7F1D1D"), Color.parseColor("#E6E9FF"), Color.WHITE,
+    )
+
     val bold: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
     val black: Typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
     val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)

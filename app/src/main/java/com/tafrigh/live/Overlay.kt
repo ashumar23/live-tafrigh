@@ -58,6 +58,9 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
     private val headerButtons = mutableListOf<ImageView>()
     private val langChips = mutableListOf<TextView>()
     private lateinit var handleBar: View
+    private lateinit var styleRow: LinearLayout
+    private val styleTexts = mutableListOf<TextView>()
+    private val swatchViews = mutableListOf<Triple<View, Int, Boolean>>()  // view, color, isText
 
     private var attached: View? = null
     private var summaryMode = false
@@ -82,7 +85,7 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
     private fun headerButton(res: Int, onClick: () -> Unit) = ImageView(ctx).apply {
         setImageResource(res)
         setPadding(dp(7), dp(7), dp(7), dp(7))
-        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+        layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
         setOnClickListener { onClick() }
         headerButtons.add(this)
     }
@@ -102,8 +105,11 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
         }
         detected = TextView(ctx).apply {
             textSize = 11f
-            setPadding(dp(8), 0, dp(4), 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(4), dp(4), dp(4), 0)
         }
+        langChip.maxLines = 1
         val spacer = View(ctx)
         summaryBtn = headerButton(R.drawable.ic_sparkle) { actions.onSummary() }
         pauseBtn = headerButton(R.drawable.ic_pause) {
@@ -112,16 +118,19 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
         }
         val minBtn = headerButton(R.drawable.ic_minimize) { minimize() }
         val setBtn = headerButton(R.drawable.ic_tune) { actions.onOpenSettings() }
-        val closeBtn = headerButton(R.drawable.ic_close) { actions.onClose() }
+        val paletteBtn = headerButton(R.drawable.ic_palette) {
+            styleRow.visibility = if (styleRow.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            langRow.visibility = View.GONE
+        }
+        val closeBtn = headerButton(R.drawable.ic_power) { actions.onClose() }   // خروج ووقف كامل
 
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             addView(langChip)
-            addView(detected)
             addView(spacer, LinearLayout.LayoutParams(0, dp(30), 1f))
-            addView(summaryBtn); addView(pauseBtn); addView(minBtn); addView(setBtn); addView(closeBtn)
+            addView(summaryBtn); addView(paletteBtn); addView(pauseBtn); addView(minBtn); addView(setBtn); addView(closeBtn)
         }
         header.setOnTouchListener(dragListener(null))
         spacer.setOnTouchListener(dragListener(null))
@@ -154,6 +163,8 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             addView(chips)
         }
 
+        buildStyleRow()
+
         // ---------- النص
         captionView = TextView(ctx).apply {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
@@ -180,7 +191,9 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             setPadding(dp(14), dp(8), dp(14), dp(8))
             addView(header, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(detected)
             addView(langRow)
+            addView(styleRow)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(80)))
             addView(handleWrap, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -192,6 +205,60 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         bubble.setOnTouchListener(dragListener { expand() })
+    }
+
+    /** لوحة الألوان السريعة جوّا النافذة */
+    private fun buildStyleRow() {
+        styleRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        fun swRow(label: String, colors: List<Int>, isText: Boolean) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val t = TextView(ctx).apply { text = label; textSize = 11f; setPadding(0, 0, dp(8), 0) }
+            styleTexts.add(t)
+            row.addView(t, LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT))
+            for (c in colors) {
+                val v = View(ctx)
+                v.setOnClickListener {
+                    if (isText) p.textColor = c else p.bgColor = c
+                }
+                row.addView(v, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(7) })
+                swatchViews.add(Triple(v, c, isText))
+            }
+            styleRow.addView(HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false; addView(row)
+            })
+        }
+        swRow("الخط", Ui.TEXT_COLORS, true)
+        swRow("الخلفية", Ui.BG_COLORS, false)
+
+        val ctrl = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        fun btn(label: String, onClick: () -> Unit) = TextView(ctx).apply {
+            text = label; textSize = 13f; setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { onClick() }
+            styleTexts.add(this)
+        }
+        ctrl.addView(btn("A−") { p.textSize = (p.textSize - 2).coerceAtLeast(12) })
+        ctrl.addView(btn("A+") { p.textSize = (p.textSize + 2).coerceAtMost(40) })
+        ctrl.addView(btn("◐−") { p.opacity = (p.opacity - 10).coerceAtLeast(15) })
+        ctrl.addView(btn("◐+") { p.opacity = (p.opacity + 10).coerceAtMost(100) })
+        ctrl.addView(btn("☰−") { p.lines = (p.lines - 1).coerceAtLeast(1) })
+        ctrl.addView(btn("☰+") { p.lines = (p.lines + 1).coerceAtMost(12) })
+        styleRow.addView(HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false; addView(ctrl)
+        })
     }
 
     // ------------------------------------------------------------------ style
@@ -231,6 +298,18 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             c.background = GradientDrawable().apply {
                 setColor(if (selected) Color.argb(120, Color.red(fg), Color.green(fg), Color.blue(fg)) else chipBg)
                 cornerRadius = dp(14).toFloat()
+            }
+        }
+
+        styleTexts.forEach { t ->
+            t.setTextColor(fg)
+            if (t.text.length <= 2) t.background = GradientDrawable().apply { setColor(chipBg); cornerRadius = dp(10).toFloat() }
+        }
+        for ((v, c, isText) in swatchViews) {
+            val sel = if (isText) c == p.textColor else c == p.bgColor
+            v.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(c)
+                setStroke(if (sel) dp(3) else dp(1), if (sel) Ui.ACCENT else dim)
             }
         }
 

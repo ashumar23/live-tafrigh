@@ -39,14 +39,8 @@ class MainActivity : Activity() {
     private lateinit var previewCard: LinearLayout
     private val statValues = mutableMapOf<String, TextView>()
 
-    private val textColors = listOf(
-        Color.WHITE, Ui.TEXT, Color.parseColor("#FFE066"), Color.parseColor("#80FFAB"),
-        Color.parseColor("#7DD3FC"), Color.parseColor("#FF8A80"), Color.parseColor("#C4B5FD"),
-    )
-    private val bgColors = listOf(
-        Ui.NAVY, Color.parseColor("#0F1238"), Ui.ACCENT, Color.parseColor("#000000"),
-        Color.parseColor("#1B4332"), Color.parseColor("#4A1942"), Color.WHITE,
-    )
+    private val textColors = Ui.TEXT_COLORS
+    private val bgColors = Ui.BG_COLORS
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -130,8 +124,8 @@ class MainActivity : Activity() {
             box.addView(space(10))
             box.addView(input("Gemini API key", "aistudio.google.com/apikey", p.geminiKey) { p.geminiKey = it; refreshStats() })
             box.addView(space(6))
-            box.addView(seek("طول المقطع", "ث", 2, 10, p.chunkSec) { p.chunkSec = it })
-            box.addView(hint("رقم أصغر يعني الكتابة بتطلع أسرع."))
+            box.addView(seek("أقصى طول للمقطع", "ث", 2, 10, p.chunkSec) { p.chunkSec = it })
+            box.addView(hint("هيدا مش طول الفويس: التفريغ بيضل شغّال طول ما في صوت، والرقم بس قديش بيستنى قبل ما يكتب."))
         }
 
         // ---------- الشكل
