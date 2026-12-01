@@ -120,7 +120,7 @@ class MainActivity : Activity() {
                 Triple("gemini", "Gemini · أدق باللبناني", null),
             ), { p.provider }) { p.provider = it; refreshStats() })
             box.addView(space(12))
-            box.addView(input("Groq API key", "console.groq.com/keys", p.groqKey) { p.groqKey = it; refreshStats() })
+            box.addView(input("Groq API key", "فاضي = المفتاح المدمج", p.groqKeyUser) { p.groqKeyUser = it; refreshStats() })
             box.addView(space(10))
             box.addView(input("Gemini API key", "aistudio.google.com/apikey", p.geminiKey) { p.geminiKey = it; refreshStats() })
             box.addView(space(6))
@@ -226,6 +226,29 @@ class MainActivity : Activity() {
         }
         header.addView(startBtn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(58)).apply { topMargin = dp(22) })
+
+        // زر تاني: فرّغ ملف (فويس، تسجيل، فيديو)
+        val fileBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.round(Color.argb(40, 255, 255, 255), dp(16).toFloat(), Color.argb(90, 255, 255, 255), dp(1))
+            addView(Ui.icon(context, R.drawable.ic_wave, Color.WHITE, 20))
+            addView(TextView(context).apply {
+                text = "فرّغ فويس أو ملف"; textSize = 15f; typeface = Ui.bold
+                setTextColor(Color.WHITE); setPadding(dp(10), 0, 0, 0)
+            })
+            setOnClickListener {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*", "application/ogg"))
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, 30)
+            }
+        }
+        header.addView(fileBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(10) })
         col.addView(header)
     }
 
@@ -492,6 +515,14 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 30 && resultCode == RESULT_OK && data?.data != null) {
+            startActivity(Intent(this, ShareActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                setDataAndType(data.data, contentResolver.getType(data.data!!) ?: "audio/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+            return
+        }
         if (requestCode == 20) {
             if (resultCode == RESULT_OK && data != null) launch(data, resultCode)
             else Toast.makeText(this, "لازم توافق ليقدر يسمع صوت البرامج", Toast.LENGTH_LONG).show()

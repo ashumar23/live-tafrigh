@@ -50,7 +50,10 @@ class CaptionService : Service(), OverlayActions {
     private var captureThread: Thread? = null
     @Volatile private var capturing = false
     @Volatile private var paused = false
-    private val net = Executors.newSingleThreadExecutor()
+    private val net = Executors.newFixedThreadPool(3)      // كذا مقطع بنفس الوقت = أسرع
+    private val seq = java.util.concurrent.atomic.AtomicInteger(0)
+    private var nextShow = 0
+    private val pendingOut = HashMap<Int, String>()
     private var online: OnlineEngine? = null
     private var offline: OfflineEngine? = null
     private var useOnline = true
@@ -207,7 +210,7 @@ class CaptionService : Service(), OverlayActions {
             var sum = 0.0
             for (i in 0 until n) { val v = frame[i].toDouble(); sum += v * v }
             val rms = sqrt(sum / n)
-            val isVoice = rms > maxOf(noise * 2.5, 350.0)
+            val isVoice = rms > maxOf(noise * 2.0, 180.0)
             if (!isVoice) noise = noise * 0.95 + rms * 0.05
 
             if (segLen + n <= maxSamples) {
@@ -216,9 +219,9 @@ class CaptionService : Service(), OverlayActions {
             if (isVoice) { voiced++; silentRun = 0 } else silentRun++
 
             val maxLen = SR * p.chunkSec.coerceIn(2, 12)
-            val endOfPhrase = voiced >= 3 && silentRun >= 5 && segLen >= SR   // نص ثانية سكوت
+            val endOfPhrase = voiced >= 2 && silentRun >= 4 && segLen >= SR * 6 / 10   // 0.4 ثانية سكوت
             if (endOfPhrase || segLen >= maxLen) {
-                if (voiced >= 3) send(seg.copyOf(segLen), segLen)
+                if (voiced >= 2) send(seg.copyOf(segLen), segLen)
                 // منخلّي آخر 0.3 ثانية لنربط الكلام
                 val keep = minOf(segLen, SR * 3 / 10)
                 System.arraycopy(seg, segLen - keep, seg, 0, keep)
@@ -234,16 +237,25 @@ class CaptionService : Service(), OverlayActions {
         val engine = online ?: return
         val lang = Langs.byId(p.lang)
         val context = contextTail
+        val my = seq.getAndIncrement()
         net.execute {
+            var text = ""
             try {
                 val c = engine.transcribe(Wav.fromPcm(pcm, len), lang, context)
-                main.post {
-                    if (c.text.isNotEmpty()) addCaption(c.text)
-                    if (p.lang == "auto" && !c.detectedLang.isNullOrEmpty())
-                        overlay?.setDetected("🔎 ${c.detectedLang}")
-                }
+                text = c.text
+                if (p.lang == "auto" && !c.detectedLang.isNullOrEmpty())
+                    main.post { overlay?.setDetected("🔎 ${c.detectedLang}") }
             } catch (e: Exception) {
                 main.post { overlay?.setDetected("⚠ ${e.message?.take(60)}") }
+            }
+            // منحافظ عالترتيب حتى لو مقطع خلص قبل يلي قبلو
+            main.post {
+                pendingOut[my] = text
+                while (pendingOut.containsKey(nextShow)) {
+                    val t = pendingOut.remove(nextShow)!!
+                    if (t.isNotEmpty()) addCaption(t)
+                    nextShow++
+                }
             }
         }
     }
@@ -257,7 +269,7 @@ class CaptionService : Service(), OverlayActions {
     override fun onSummary() {
         val text = transcript.toString().trim()
         if (text.length < 20) { overlay?.showSummary("بعد ما في حكي كفاية لملخص."); return }
-        if (!p.canSummarize) { overlay?.showSummary("الملخص بدو مفتاح Gemini أو Groq من الإعدادات."); return }
+        if (!p.canSummarize) { overlay?.showSummary("الملخص مش متوفر بهالنسخة."); return }
         if (!hasNetwork()) { overlay?.showSummary("الملخص بدو نت."); return }
         overlay?.showSummary("عم حضّر الملخص…")
         net.execute {

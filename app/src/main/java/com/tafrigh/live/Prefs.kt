@@ -51,9 +51,14 @@ class Prefs(ctx: Context) {
         get() = sp.getString("provider", "groq")!!
         set(v) = sp.edit().putString("provider", v).apply()
 
-    var groqKey: String
+    /** المفتاح يلي كتبو المستخدم (فاضي = منستعمل المفتاح المدمج بالتطبيق) */
+    var groqKeyUser: String
         get() = sp.getString("groqKey", "")!!
         set(v) = sp.edit().putString("groqKey", v.trim()).apply()
+
+    /** المفتاح الفعلي */
+    val groqKey: String
+        get() = groqKeyUser.ifBlank { BuildConfig.GROQ_KEY }
 
     var geminiKey: String
         get() = sp.getString("geminiKey", "")!!
@@ -77,7 +82,7 @@ class Prefs(ctx: Context) {
 
     /** طول المقطع الأقصى بالثواني (أقل = أسرع بس أقل دقة) */
     var chunkSec: Int
-        get() = sp.getInt("chunkSec", 5)
+        get() = sp.getInt("chunkSec", 4)
         set(v) = sp.edit().putInt("chunkSec", v).apply()
 
     // ---------- الشكل

@@ -50,17 +50,25 @@ class OnlineEngine(private val p: Prefs) {
         "حكي لبناني: كيفك، شو عم تعمل، هلق، منيح، بدي، ليش، هيك، كتير، يلا، خلص."
 
     fun transcribe(wav: ByteArray, lang: Lang, context: String): Caption =
-        if (p.provider == "gemini") gemini(wav, lang) else groq(wav, lang, context)
+        if (p.provider == "gemini" && p.geminiKey.isNotBlank()) gemini(wav, lang, "audio/wav")
+        else groq(wav, lang, context, "a.wav", "audio/wav")
+
+    /** تفريغ ملف كامل (فويس واتساب، تسجيل، فيديو…) */
+    fun transcribeFile(bytes: ByteArray, filename: String, mime: String, lang: Lang): Caption =
+        if (p.groqKey.isNotBlank() && bytes.size <= 24 * 1024 * 1024) groq(bytes, lang, "", filename, mime)
+        else if (p.geminiKey.isNotBlank()) gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg")
+        else if (p.groqKey.isBlank()) throw RuntimeException("ما في مفتاح تفريغ")
+        else throw RuntimeException("الملف كبير كتير (أكتر من 24MB)")
 
     // ------------------------------------------------------------- Groq
-    private fun groq(wav: ByteArray, lang: Lang, context: String): Caption {
+    private fun groq(wav: ByteArray, lang: Lang, context: String, filename: String, mime: String): Caption {
         val boundary = "----tafrigh${System.currentTimeMillis()}"
         val conn = (URL("https://api.groq.com/openai/v1/audio/transcriptions")
             .openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 10000
-            readTimeout = 30000
+            readTimeout = 120000
             setRequestProperty("Authorization", "Bearer ${p.groqKey}")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
@@ -82,7 +90,7 @@ class OnlineEngine(private val p: Prefs) {
                 out.write(v.toByteArray(Charsets.UTF_8))
                 out.write("\r\n".toByteArray())
             }
-            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$filename\"\r\nContent-Type: $mime\r\n\r\n".toByteArray())
             out.write(wav)
             out.write("\r\n--$boundary--\r\n".toByteArray())
         }
@@ -93,7 +101,7 @@ class OnlineEngine(private val p: Prefs) {
         if (segs != null && segs.length() > 0) {
             var allSilent = true
             for (i in 0 until segs.length()) {
-                if (segs.getJSONObject(i).optDouble("no_speech_prob", 0.0) < 0.6) allSilent = false
+                if (segs.getJSONObject(i).optDouble("no_speech_prob", 0.0) < 0.85) allSilent = false
             }
             if (allSilent) return Caption("", j.optString("language", ""))
         }
@@ -101,7 +109,7 @@ class OnlineEngine(private val p: Prefs) {
     }
 
     // ------------------------------------------------------------- Gemini
-    private fun gemini(wav: ByteArray, lang: Lang): Caption {
+    private fun gemini(wav: ByteArray, lang: Lang, mime: String): Caption {
         val langRule = when (lang.id) {
             "auto" -> "اكتشف اللغة لحالك واكتب بنفس اللغة يلي انحكت فيها."
             "lb" -> "الحكي باللهجة اللبنانية: اكتبو متل ما بينلفظ ولا تحوّلو لفصحى."
@@ -115,7 +123,7 @@ class OnlineEngine(private val p: Prefs) {
             JSONObject().put("parts", JSONArray()
                 .put(JSONObject().put("text", prompt))
                 .put(JSONObject().put("inline_data", JSONObject()
-                    .put("mime_type", "audio/wav")
+                    .put("mime_type", mime)
                     .put("data", Base64.encodeToString(wav, Base64.NO_WRAP)))))
         )).put("generationConfig", JSONObject().put("temperature", 0))
 

@@ -254,8 +254,10 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
         ctrl.addView(btn("A+") { p.textSize = (p.textSize + 2).coerceAtMost(40) })
         ctrl.addView(btn("◐−") { p.opacity = (p.opacity - 10).coerceAtLeast(15) })
         ctrl.addView(btn("◐+") { p.opacity = (p.opacity + 10).coerceAtMost(100) })
-        ctrl.addView(btn("☰−") { p.lines = (p.lines - 1).coerceAtLeast(1) })
-        ctrl.addView(btn("☰+") { p.lines = (p.lines + 1).coerceAtMost(12) })
+        ctrl.addView(btn("↕−") { p.lines = (p.lines - 1).coerceAtLeast(1) })
+        ctrl.addView(btn("↕+") { p.lines = (p.lines + 1).coerceAtMost(12) })
+        ctrl.addView(btn("↔−") { p.widthPct = (p.widthPct - 8).coerceAtLeast(40) })
+        ctrl.addView(btn("↔+") { p.widthPct = (p.widthPct + 8).coerceAtMost(100) })
         styleRow.addView(HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false; addView(ctrl)
         })
