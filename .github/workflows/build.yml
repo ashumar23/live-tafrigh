@@ -30,6 +30,7 @@ jobs:
       - name: Build APK
         env:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
