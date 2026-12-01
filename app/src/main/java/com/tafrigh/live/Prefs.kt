@@ -60,9 +60,12 @@ class Prefs(ctx: Context) {
     val groqKey: String
         get() = groqKeyUser.ifBlank { BuildConfig.GROQ_KEY }
 
-    var geminiKey: String
+    var geminiKeyUser: String
         get() = sp.getString("geminiKey", "")!!
         set(v) = sp.edit().putString("geminiKey", v.trim()).apply()
+
+    val geminiKey: String
+        get() = geminiKeyUser.ifBlank { BuildConfig.GEMINI_KEY }
 
     var groqModel: String
         get() = sp.getString("groqModel", "whisper-large-v3-turbo")!!
@@ -122,7 +125,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putInt("posY", v).apply()
 
     val hasOnlineKey: Boolean
-        get() = if (provider == "gemini") geminiKey.isNotBlank() else groqKey.isNotBlank()
+        get() = geminiKey.isNotBlank() || groqKey.isNotBlank()
 
     val canSummarize: Boolean
         get() = geminiKey.isNotBlank() || groqKey.isNotBlank()

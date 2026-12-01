@@ -122,7 +122,7 @@ class MainActivity : Activity() {
             box.addView(space(12))
             box.addView(input("Groq API key", "فاضي = المفتاح المدمج", p.groqKeyUser) { p.groqKeyUser = it; refreshStats() })
             box.addView(space(10))
-            box.addView(input("Gemini API key", "aistudio.google.com/apikey", p.geminiKey) { p.geminiKey = it; refreshStats() })
+            box.addView(input("Gemini API key", "فاضي = المفتاح المدمج", p.geminiKeyUser) { p.geminiKeyUser = it; refreshStats() })
             box.addView(space(6))
             box.addView(seek("أقصى طول للمقطع", "ث", 2, 10, p.chunkSec) { p.chunkSec = it })
             box.addView(hint("هيدا مش طول الفويس: التفريغ بيضل شغّال طول ما في صوت، والرقم بس قديش بيستنى قبل ما يكتب."))
@@ -294,7 +294,7 @@ class MainActivity : Activity() {
         statValues["engine"]?.text = when {
             p.engine == "offline" -> "التليفون"
             !p.hasOnlineKey -> "التليفون"
-            p.provider == "gemini" -> "Gemini"
+            p.provider == "gemini" || p.groqKey.isBlank() -> "Gemini"
             else -> "Groq"
         }
         statValues["source"]?.text = if (p.source == "phone") "البرامج" else "المايك"

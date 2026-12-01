@@ -50,7 +50,7 @@ class OnlineEngine(private val p: Prefs) {
         "حكي لبناني: كيفك، شو عم تعمل، هلق، منيح، بدي، ليش، هيك، كتير، يلا، خلص."
 
     fun transcribe(wav: ByteArray, lang: Lang, context: String): Caption =
-        if (p.provider == "gemini" && p.geminiKey.isNotBlank()) gemini(wav, lang, "audio/wav")
+        if (p.geminiKey.isNotBlank() && (p.provider == "gemini" || p.groqKey.isBlank())) gemini(wav, lang, "audio/wav")
         else groq(wav, lang, context, "a.wav", "audio/wav")
 
     /** تفريغ ملف كامل (فويس واتساب، تسجيل، فيديو…) */
