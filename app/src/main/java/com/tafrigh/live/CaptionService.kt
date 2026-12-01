@@ -288,7 +288,7 @@ class CaptionService : Service(), OverlayActions {
         val open = PendingIntent.getActivity(this, 2,
             Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CH)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_cc)
             .setContentTitle("التفريغ المباشر شغّال")
             .setContentText("كبوس لتغيّر الإعدادات")
             .setContentIntent(open)

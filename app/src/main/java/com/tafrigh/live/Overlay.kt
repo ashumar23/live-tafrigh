@@ -14,7 +14,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.content.res.ColorStateList
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -45,15 +47,15 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
     private lateinit var card: LinearLayout
-    private lateinit var bubble: TextView
+    private lateinit var bubble: ImageView
     private lateinit var langChip: TextView
     private lateinit var detected: TextView
     private lateinit var langRow: HorizontalScrollView
     private lateinit var scroll: ScrollView
     private lateinit var captionView: TextView
-    private lateinit var summaryBtn: TextView
-    private lateinit var pauseBtn: TextView
-    private val headerButtons = mutableListOf<TextView>()
+    private lateinit var summaryBtn: ImageView
+    private lateinit var pauseBtn: ImageView
+    private val headerButtons = mutableListOf<ImageView>()
     private val langChips = mutableListOf<TextView>()
     private lateinit var handleBar: View
 
@@ -77,11 +79,10 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
 
     private fun cardWidth() = screenW * p.widthPct.coerceIn(40, 100) / 100
 
-    private fun headerButton(label: String, onClick: () -> Unit) = TextView(ctx).apply {
-        text = label
-        textSize = 17f
-        gravity = Gravity.CENTER
-        setPadding(dp(9), dp(4), dp(9), dp(4))
+    private fun headerButton(res: Int, onClick: () -> Unit) = ImageView(ctx).apply {
+        setImageResource(res)
+        setPadding(dp(7), dp(7), dp(7), dp(7))
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
         setOnClickListener { onClick() }
         headerButtons.add(this)
     }
@@ -92,7 +93,9 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
         langChip = TextView(ctx).apply {
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(10), dp(6), dp(12), dp(6))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_globe, 0, 0, 0)
+            compoundDrawablePadding = dp(6)
             setOnClickListener {
                 langRow.visibility = if (langRow.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }
@@ -102,14 +105,14 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             setPadding(dp(8), 0, dp(4), 0)
         }
         val spacer = View(ctx)
-        summaryBtn = headerButton("✨") { actions.onSummary() }
-        pauseBtn = headerButton("⏸") {
+        summaryBtn = headerButton(R.drawable.ic_sparkle) { actions.onSummary() }
+        pauseBtn = headerButton(R.drawable.ic_pause) {
             val paused = actions.onPauseToggle()
-            pauseBtn.text = if (paused) "▶" else "⏸"
+            pauseBtn.setImageResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause)
         }
-        val minBtn = headerButton("—") { minimize() }
-        val setBtn = headerButton("⚙") { actions.onOpenSettings() }
-        val closeBtn = headerButton("✕") { actions.onClose() }
+        val minBtn = headerButton(R.drawable.ic_minimize) { minimize() }
+        val setBtn = headerButton(R.drawable.ic_tune) { actions.onOpenSettings() }
+        val closeBtn = headerButton(R.drawable.ic_close) { actions.onClose() }
 
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -184,11 +187,9 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
         }
 
         // ---------- الفقاعة الصغيرة لما تصغّر
-        bubble = TextView(ctx).apply {
-            text = "CC"
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
+        bubble = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_cc)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         bubble.setOnTouchListener(dragListener { expand() })
     }
@@ -209,19 +210,20 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             shape = GradientDrawable.OVAL; setColor(bg)
             setStroke(dp(2), dim)
         }
-        bubble.setTextColor(fg)
+        bubble.imageTintList = ColorStateList.valueOf(fg)
 
         captionView.setTextColor(fg)
         captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, p.textSize.toFloat())
-        headerButtons.forEach { it.setTextColor(fg) }
+        headerButtons.forEach { it.imageTintList = ColorStateList.valueOf(fg) }
         detected.setTextColor(dim)
         handleBar.background = GradientDrawable().apply {
             setColor(dim); cornerRadius = dp(2).toFloat()
         }
 
         val chipBg = Color.argb(60, Color.red(fg), Color.green(fg), Color.blue(fg))
-        langChip.text = "🌐 " + Langs.byId(p.lang).label
+        langChip.text = Langs.byId(p.lang).label
         langChip.setTextColor(fg)
+        langChip.compoundDrawableTintList = ColorStateList.valueOf(fg)
         langChip.background = GradientDrawable().apply { setColor(chipBg); cornerRadius = dp(14).toFloat() }
         for (c in langChips) {
             val selected = c.tag == p.lang
@@ -275,9 +277,9 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
 
     fun showSummary(text: String) {
         summaryMode = true
-        summaryBtn.text = "↩"
+        summaryBtn.setImageResource(R.drawable.ic_close)
         summaryBtn.setOnClickListener { hideSummary() }
-        captionView.text = "📝 الملخص\n\n$text"
+        captionView.text = "الملخص\n\n$text"
         updateScrollHeight()
         scroll.post { scroll.scrollTo(0, 0) }
         if (attached !== card) expand()
@@ -285,7 +287,7 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
 
     private fun hideSummary() {
         summaryMode = false
-        summaryBtn.text = "✨"
+        summaryBtn.setImageResource(R.drawable.ic_sparkle)
         summaryBtn.setOnClickListener { actions.onSummary() }
         updateScrollHeight()
         renderCaption()

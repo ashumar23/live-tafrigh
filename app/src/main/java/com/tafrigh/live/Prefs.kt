@@ -86,12 +86,12 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putInt("textColor", v).apply()
 
     var bgColor: Int
-        get() = sp.getInt("bgColor", Color.BLACK)
+        get() = sp.getInt("bgColor", Ui.NAVY)
         set(v) = sp.edit().putInt("bgColor", v).apply()
 
     /** 15..100 */
     var opacity: Int
-        get() = sp.getInt("opacity", 75)
+        get() = sp.getInt("opacity", 92)
         set(v) = sp.edit().putInt("opacity", v).apply()
 
     /** sp */
