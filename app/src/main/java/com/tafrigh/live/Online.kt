@@ -1,0 +1,193 @@
+package com.tafrigh.live
+
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+data class Caption(val text: String, val detectedLang: String?)
+
+object Wav {
+    /** PCM 16-bit mono -> WAV */
+    fun fromPcm(pcm: ShortArray, count: Int, sampleRate: Int = 16000): ByteArray {
+        val dataLen = count * 2
+        val bb = ByteBuffer.allocate(44 + dataLen).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()); bb.putInt(36 + dataLen)
+        bb.put("WAVE".toByteArray()); bb.put("fmt ".toByteArray())
+        bb.putInt(16); bb.putShort(1); bb.putShort(1)
+        bb.putInt(sampleRate); bb.putInt(sampleRate * 2)
+        bb.putShort(2); bb.putShort(16)
+        bb.put("data".toByteArray()); bb.putInt(dataLen)
+        for (i in 0 until count) bb.putShort(pcm[i])
+        return bb.array()
+    }
+}
+
+/** جمل بيخترعها Whisper لما يكون في سكوت أو موسيقى */
+private val hallucinations = listOf(
+    "نانسي قنقر", "اشتركوا في القناة", "اشترك في القناة", "شكرا للمشاهدة",
+    "شكراً للمشاهدة", "amara.org", "thanks for watching", "thank you for watching",
+    "subtitles by", "please subscribe", "sous-titres", "merci d'avoir regardé",
+)
+
+fun cleanCaption(t: String): String {
+    val s = t.trim()
+    if (s.isEmpty()) return ""
+    val low = s.lowercase()
+    if (hallucinations.any { low.contains(it) }) return ""
+    if (low in setOf("you", "thank you.", "thank you", ".", "...", "موسيقى", "[موسيقى]", "(موسيقى)")) return ""
+    return s
+}
+
+class OnlineEngine(private val p: Prefs) {
+
+    private val lebanesePrompt =
+        "حكي لبناني: كيفك، شو عم تعمل، هلق، منيح، بدي، ليش، هيك، كتير، يلا، خلص."
+
+    fun transcribe(wav: ByteArray, lang: Lang, context: String): Caption =
+        if (p.provider == "gemini") gemini(wav, lang) else groq(wav, lang, context)
+
+    // ------------------------------------------------------------- Groq
+    private fun groq(wav: ByteArray, lang: Lang, context: String): Caption {
+        val boundary = "----tafrigh${System.currentTimeMillis()}"
+        val conn = (URL("https://api.groq.com/openai/v1/audio/transcriptions")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10000
+            readTimeout = 30000
+            setRequestProperty("Authorization", "Bearer ${p.groqKey}")
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+        val fields = linkedMapOf(
+            "model" to p.groqModel,
+            "response_format" to "verbose_json",
+            "temperature" to "0",
+        )
+        lang.whisper?.let { fields["language"] = it }
+        val prompt = buildString {
+            if (lang.id == "lb") append(lebanesePrompt).append(' ')
+            append(context.takeLast(180))
+        }.trim()
+        if (prompt.isNotEmpty()) fields["prompt"] = prompt
+
+        DataOutputStream(conn.outputStream).use { out ->
+            for ((k, v) in fields) {
+                out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n".toByteArray())
+                out.write(v.toByteArray(Charsets.UTF_8))
+                out.write("\r\n".toByteArray())
+            }
+            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+            out.write(wav)
+            out.write("\r\n--$boundary--\r\n".toByteArray())
+        }
+        val body = readBody(conn)
+        val j = JSONObject(body)
+        // إذا كل المقاطع شكلها سكوت منتجاهلها
+        val segs = j.optJSONArray("segments")
+        if (segs != null && segs.length() > 0) {
+            var allSilent = true
+            for (i in 0 until segs.length()) {
+                if (segs.getJSONObject(i).optDouble("no_speech_prob", 0.0) < 0.6) allSilent = false
+            }
+            if (allSilent) return Caption("", j.optString("language", ""))
+        }
+        return Caption(cleanCaption(j.optString("text", "")), j.optString("language", "").ifEmpty { null })
+    }
+
+    // ------------------------------------------------------------- Gemini
+    private fun gemini(wav: ByteArray, lang: Lang): Caption {
+        val langRule = when (lang.id) {
+            "auto" -> "اكتشف اللغة لحالك واكتب بنفس اللغة يلي انحكت فيها."
+            "lb" -> "الحكي باللهجة اللبنانية: اكتبو متل ما بينلفظ ولا تحوّلو لفصحى."
+            "ar" -> "الحكي بالعربي الفصحى."
+            else -> "اللغة: ${lang.label}. اكتب بنفس اللغة."
+        }
+        val prompt = """فرّغ هالمقطع الصوتي كلمة بكلمة. $langRule
+ابدأ الجواب بكود اللغة بين قوسين متل [ar] أو [en] أو [fr] أو [fa]، وبعدين النص بس.
+إذا ما في حكي (سكوت أو موسيقى بس) رجّع [none] بس. لا تضيف شرح."""
+        val reqJson = JSONObject().put("contents", JSONArray().put(
+            JSONObject().put("parts", JSONArray()
+                .put(JSONObject().put("text", prompt))
+                .put(JSONObject().put("inline_data", JSONObject()
+                    .put("mime_type", "audio/wav")
+                    .put("data", Base64.encodeToString(wav, Base64.NO_WRAP)))))
+        )).put("generationConfig", JSONObject().put("temperature", 0))
+
+        val text = geminiCall(p.geminiModel, reqJson)
+        val m = Regex("^\\s*\\[([a-zA-Z-]{2,6})]\\s*").find(text)
+        val code = m?.groupValues?.get(1)?.lowercase()
+        if (code == "none") return Caption("", null)
+        val rest = if (m != null) text.substring(m.range.last + 1) else text
+        return Caption(cleanCaption(rest), code)
+    }
+
+    private fun geminiCall(model: String, req: JSONObject): String {
+        val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10000
+            readTimeout = 60000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("x-goog-api-key", p.geminiKey)
+        }
+        conn.outputStream.use { it.write(req.toString().toByteArray(Charsets.UTF_8)) }
+        val j = JSONObject(readBody(conn))
+        val parts = j.optJSONArray("candidates")?.optJSONObject(0)
+            ?.optJSONObject("content")?.optJSONArray("parts") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text", ""))
+        return sb.toString().trim()
+    }
+
+    // ------------------------------------------------------------- الملخص
+    fun summarize(transcript: String): String {
+        val prompt = """هيدا تفريغ صوت (فيديو أو حكي) يمكن يكون بأي لغة.
+اعمل ملخص واضح بالعربي الفصحى البسيطة:
+- سطر واحد: عن شو الحكي.
+- بعدين أهم النقاط بنقاط قصيرة (3 لـ 7 نقاط).
+لا تخترع شي مش موجود بالنص.
+
+النص:
+${transcript.takeLast(15000)}"""
+        return if (p.geminiKey.isNotBlank()) {
+            geminiCall(p.geminiModel, JSONObject().put("contents", JSONArray().put(
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))))
+        } else {
+            val conn = (URL("https://api.groq.com/openai/v1/chat/completions")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 10000
+                readTimeout = 60000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer ${p.groqKey}")
+            }
+            val req = JSONObject()
+                .put("model", p.summaryModelGroq)
+                .put("temperature", 0.2)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            conn.outputStream.use { it.write(req.toString().toByteArray(Charsets.UTF_8)) }
+            JSONObject(readBody(conn)).getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").getString("content").trim()
+        }
+    }
+
+    private fun readBody(conn: HttpURLConnection): String {
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val bytes = stream?.use { s ->
+            val bos = ByteArrayOutputStream(); s.copyTo(bos); bos.toByteArray()
+        } ?: ByteArray(0)
+        val body = String(bytes, Charsets.UTF_8)
+        conn.disconnect()
+        if (code !in 200..299) throw RuntimeException("HTTP $code: ${body.take(200)}")
+        return body
+    }
+}
