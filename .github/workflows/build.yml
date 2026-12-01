@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,6 +28,8 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Build APK
+        env:
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
