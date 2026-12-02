@@ -50,13 +50,25 @@ class OnlineEngine(private val p: Prefs) {
         "حكي لبناني: كيفك، شو عم تعمل، هلق، منيح، بدي، ليش، هيك، كتير، يلا، خلص."
 
     fun transcribe(wav: ByteArray, lang: Lang, context: String): Caption =
-        if (p.geminiKey.isNotBlank() && (p.provider == "gemini" || p.groqKey.isBlank())) gemini(wav, lang, "audio/wav")
+        if (p.geminiKey.isNotBlank() && (p.provider == "gemini" || p.groqKey.isBlank())) {
+            try { gemini(wav, lang, "audio/wav") }
+            catch (e: Exception) {
+                // Gemini مزحوم أو واقف: منكمّل بـ Groq بلا ما يوقف التفريغ
+                if (p.groqKey.isNotBlank()) groq(wav, lang, context, "a.wav", "audio/wav") else throw e
+            }
+        }
         else groq(wav, lang, context, "a.wav", "audio/wav")
 
     /** تفريغ ملف كامل (فويس واتساب، تسجيل، فيديو…) */
     fun transcribeFile(bytes: ByteArray, filename: String, mime: String, lang: Lang): Caption =
-        if (p.provider == "gemini" && p.geminiKey.isNotBlank() && bytes.size <= 19 * 1024 * 1024)
-            gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg")
+        if (p.provider == "gemini" && p.geminiKey.isNotBlank() && bytes.size <= 19 * 1024 * 1024) {
+            try { gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg") }
+            catch (e: Exception) {
+                if (p.groqKey.isNotBlank() && bytes.size <= 24 * 1024 * 1024)
+                    groq(bytes, lang, "", filename, mime).let { Caption(it.text, "groq") }
+                else throw e
+            }
+        }
         else if (p.groqKey.isNotBlank() && bytes.size <= 24 * 1024 * 1024) groq(bytes, lang, "", filename, mime)
         else if (p.geminiKey.isNotBlank()) gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg")
         else if (p.groqKey.isBlank()) throw RuntimeException("ما في مفتاح تفريغ")
@@ -155,12 +167,39 @@ class OnlineEngine(private val p: Prefs) {
                     .put("data", Base64.encodeToString(wav, Base64.NO_WRAP)))))
         )).put("generationConfig", JSONObject().put("temperature", 0))
 
-        val text = geminiCall(p.geminiModel, reqJson)
+        val text = geminiAny(reqJson)
         val m = Regex("^\\s*\\[([a-zA-Z-]{2,6})]\\s*").find(text)
         val code = m?.groupValues?.get(1)?.lowercase()
         if (code == "none") return Caption("", null)
         val rest = if (m != null) text.substring(m.range.last + 1) else text
         return Caption(cleanCaption(rest), code)
+    }
+
+    /** بيجرّب كذا موديل Gemini، ومع إعادة محاولة إذا الخدمة مزحومة (503) */
+    private fun geminiAny(req: JSONObject): String {
+        var last: Exception? = null
+        for (m in listOf(p.geminiModel, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite").distinct()) {
+            for (attempt in 0..1) {
+                try { return geminiCall(m, req) } catch (e: Exception) {
+                    last = e
+                    val msg = e.message ?: ""
+                    if (msg.contains("HTTP 503") || msg.contains("HTTP 429") || msg.contains("HTTP 500")) {
+                        if (attempt == 0) Thread.sleep(1200) else break
+                    } else break
+                }
+            }
+        }
+        throw RuntimeException(friendly(last))
+    }
+
+    private fun friendly(e: Exception?): String {
+        val m = e?.message ?: ""
+        return when {
+            m.contains("HTTP 503") -> "Gemini مزحوم هلق، جرّب Groq أو بعد شوي"
+            m.contains("HTTP 429") -> "خلصت الحصة المجانية لهلق، جرّب المزوّد التاني"
+            m.contains("HTTP 404") -> "موديل Gemini مش متوفر"
+            else -> m.take(120)
+        }
     }
 
     private fun geminiCall(model: String, req: JSONObject): String {
@@ -200,13 +239,11 @@ ${transcript.takeLast(15000)}"""
             }
         }
         if (p.geminiKey.isNotBlank()) {
-            for (m in listOf(p.geminiModel, "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite").distinct()) {
-                try {
-                    val r = geminiCall(m, JSONObject().put("contents", JSONArray().put(
-                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))))
-                    if (r.isNotBlank()) return r
-                } catch (e: Exception) { lastErr = e }
-            }
+            try {
+                val r = geminiAny(JSONObject().put("contents", JSONArray().put(
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))))
+                if (r.isNotBlank()) return r
+            } catch (e: Exception) { lastErr = e }
         }
         if (p.groqKey.isNotBlank()) {
             for (m in listOf(p.summaryModelGroq, "openai/gpt-oss-120b", "llama-3.3-70b-versatile").distinct()) {
