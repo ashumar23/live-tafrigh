@@ -50,6 +50,9 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
     private lateinit var bubble: ImageView
     private lateinit var langChip: TextView
     private lateinit var detected: TextView
+    private lateinit var providerChip: TextView
+    private lateinit var closeBtn: ImageView
+    private lateinit var statusRow: LinearLayout
     private lateinit var langRow: HorizontalScrollView
     private lateinit var scroll: ScrollView
     private lateinit var captionView: TextView
@@ -122,7 +125,34 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             styleRow.visibility = if (styleRow.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             langRow.visibility = View.GONE
         }
-        val closeBtn = headerButton(R.drawable.ic_power) { actions.onClose() }   // خروج ووقف كامل
+        // زر الخروج: دايرة حمرا واضحة، بيسكّر النافذة وبيوقّف كل شي
+        closeBtn = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_power)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#E5484D")) }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(4) }
+            contentDescription = "خروج"
+            setOnClickListener { actions.onClose() }
+        }
+
+        // اختيار Groq أو Gemini بكبسة
+        providerChip = TextView(ctx).apply {
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            setOnClickListener {
+                p.provider = if (p.provider == "gemini") "groq" else "gemini"
+                applyStyle()
+            }
+        }
+        statusRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, 0)
+            addView(providerChip)
+            addView(detected, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
 
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -191,7 +221,7 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
             setPadding(dp(14), dp(8), dp(14), dp(8))
             addView(header, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(detected)
+            addView(statusRow)
             addView(langRow)
             addView(styleRow)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(80)))
@@ -285,6 +315,11 @@ class Overlay(private val ctx: Context, private val p: Prefs, private val action
         captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, p.textSize.toFloat())
         headerButtons.forEach { it.imageTintList = ColorStateList.valueOf(fg) }
         detected.setTextColor(dim)
+        providerChip.text = if (p.provider == "gemini") "Gemini ⇄" else "Groq ⇄"
+        providerChip.setTextColor(fg)
+        providerChip.background = GradientDrawable().apply {
+            setColor(Color.argb(60, Color.red(fg), Color.green(fg), Color.blue(fg))); cornerRadius = dp(10).toFloat()
+        }
         handleBar.background = GradientDrawable().apply {
             setColor(dim); cornerRadius = dp(2).toFloat()
         }

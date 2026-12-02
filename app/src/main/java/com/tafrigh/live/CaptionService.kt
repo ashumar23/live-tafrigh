@@ -138,7 +138,7 @@ class CaptionService : Service(), OverlayActions {
             useOnline = true
             online = OnlineEngine(p)
             if (!p.hasOnlineKey) overlay?.setDetected("⚠ حط مفتاح API من الإعدادات")
-            else overlay?.setDetected(if (p.provider == "gemini") "Gemini" else "Groq")
+            else overlay?.setDetected("جاهز · عم يسمع")
         }
     }
 

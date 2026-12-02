@@ -102,6 +102,18 @@ class ShareActivity : Activity() {
             setOnClickListener { langFlow.visibility = if (langFlow.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         }
         head.addView(langChip)
+        // اختيار Groq أو Gemini
+        val prov = Ui.chip(this, providerLabel(), false).apply {
+            textSize = 12f
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        prov.setOnClickListener {
+            p.provider = if (p.provider == "gemini") "groq" else "gemini"
+            prov.text = providerLabel()
+            if (!busy) { texts.clear(); summaryBox.visibility = View.GONE; run() }
+        }
+        head.addView(prov, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
         val close = Ui.icon(this, R.drawable.ic_close, Color.WHITE, 36).apply {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener { finish() }
@@ -269,7 +281,7 @@ class ShareActivity : Activity() {
             runOnUiThread {
                 busy = false
                 progress.visibility = View.GONE
-                status.text = "${lang.label} · خلص"
+                status.text = "${lang.label} · ${if (p.provider == "gemini") "Gemini" else "Groq"} · خلص"
             }
         }.start()
     }
@@ -302,6 +314,8 @@ class ShareActivity : Activity() {
             type = "text/plain"; putExtra(Intent.EXTRA_TEXT, currentText())
         }, "مشاركة النص"))
     }
+
+    private fun providerLabel() = if (p.provider == "gemini") "Gemini ⇄" else "Groq ⇄"
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 }

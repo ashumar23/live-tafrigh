@@ -55,7 +55,9 @@ class OnlineEngine(private val p: Prefs) {
 
     /** تفريغ ملف كامل (فويس واتساب، تسجيل، فيديو…) */
     fun transcribeFile(bytes: ByteArray, filename: String, mime: String, lang: Lang): Caption =
-        if (p.groqKey.isNotBlank() && bytes.size <= 24 * 1024 * 1024) groq(bytes, lang, "", filename, mime)
+        if (p.provider == "gemini" && p.geminiKey.isNotBlank() && bytes.size <= 19 * 1024 * 1024)
+            gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg")
+        else if (p.groqKey.isNotBlank() && bytes.size <= 24 * 1024 * 1024) groq(bytes, lang, "", filename, mime)
         else if (p.geminiKey.isNotBlank()) gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg")
         else if (p.groqKey.isBlank()) throw RuntimeException("ما في مفتاح تفريغ")
         else throw RuntimeException("الملف كبير كتير (أكتر من 24MB)")
@@ -78,7 +80,7 @@ class OnlineEngine(private val p: Prefs) {
         if (c.text.isNotEmpty() && latinRatio(c.text) > 0.4) {
             // كتب بحروف لاتينية: منجرّب Gemini، وإلا منعيد بلا prompt
             c = try {
-                if (p.geminiKey.isNotBlank()) gemini(wav, lang, mime)
+                if (p.geminiKey.isNotBlank() && p.provider != "groq") gemini(wav, lang, mime)
                 else groqOnce(wav, lang, "", filename, mime, "whisper-large-v3", false)
             } catch (_: Exception) { c }
         }
@@ -191,7 +193,12 @@ class OnlineEngine(private val p: Prefs) {
 النص:
 ${transcript.takeLast(15000)}"""
         var lastErr: Exception? = null
-        // منجرّب كذا موديل لحد ما واحد يزبط
+        // المزوّد يلي اخترتو أول، وبعدين التاني كاحتياط
+        if (p.provider == "groq" && p.groqKey.isNotBlank()) {
+            for (m in listOf(p.summaryModelGroq, "openai/gpt-oss-120b", "llama-3.3-70b-versatile").distinct()) {
+                try { return groqChat(m, prompt) } catch (e: Exception) { lastErr = e }
+            }
+        }
         if (p.geminiKey.isNotBlank()) {
             for (m in listOf(p.geminiModel, "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite").distinct()) {
                 try {
