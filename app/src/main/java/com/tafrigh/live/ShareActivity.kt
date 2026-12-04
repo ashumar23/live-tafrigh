@@ -265,19 +265,41 @@ class ShareActivity : Activity() {
         val list = uris
         Thread {
             val engine = OnlineEngine(p)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
             list.forEachIndexed { idx, u ->
                 runOnUiThread { status.text = if (list.size > 1) "عم فرّغ ${idx + 1} من ${list.size}…" else "عم فرّغ…" }
                 val res = try {
                     val bytes = contentResolver.openInputStream(u)!!.use { it.readBytes() }
                     val mime = contentResolver.getType(u) ?: "audio/ogg"
-                    engine.transcribeFile(bytes, groqName(nameOf(u), mime), mime, lang).text
-                        .ifBlank { "(ما في حكي واضح)" }
+                    val fname = groqName(nameOf(u), mime)
+                    val canGroq = p.groqKey.isNotBlank() && bytes.size <= 24 * 1024 * 1024
+                    val canGemini = p.geminiKey.isNotBlank() && bytes.size <= 19 * 1024 * 1024
+                    val out: String = if (p.provider == "gemini" && canGemini && canGroq) {
+                        // التنين مع بعض: Groq بيطلع بسرعة كمسودة، وGemini (الأدق) بيحلّ محلّو لما يخلص
+                        val gem = pool.submit<String> { engine.geminiFile(bytes, mime, lang) }
+                        val grq = pool.submit<String> { engine.groqFile(bytes, fname, mime, lang) }
+                        val draft = try { grq.get(60, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { "" }
+                        if (!gem.isDone && draft.isNotBlank()) runOnUiThread {
+                            body.text = (texts + draft).joinToString("\n\n")
+                            status.text = "مسودة سريعة (Groq) · عم استنى Gemini الأدق…"
+                        }
+                        try { gem.get(50, java.util.concurrent.TimeUnit.SECONDS) }
+                        catch (_: Exception) { if (draft.isNotBlank()) draft else throw RuntimeException("ما زبط لا Gemini ولا Groq") }
+                    } else if (p.provider == "gemini" && canGemini) {
+                        engine.geminiFile(bytes, mime, lang)
+                    } else if (canGroq) {
+                        engine.groqFile(bytes, fname, mime, lang)
+                    } else {
+                        engine.transcribeFile(bytes, fname, mime, lang).text
+                    }
+                    out.ifBlank { "(ما في حكي واضح)" }
                 } catch (e: Exception) {
                     "⚠ ما زبط التفريغ: ${e.message?.take(120)}"
                 }
                 texts.add(res)
                 runOnUiThread { body.text = texts.joinToString("\n\n") }
             }
+            pool.shutdown()
             runOnUiThread {
                 busy = false
                 progress.visibility = View.GONE

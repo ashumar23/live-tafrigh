@@ -149,7 +149,7 @@ class OnlineEngine(private val p: Prefs) {
     }
 
     // ------------------------------------------------------------- Gemini
-    private fun gemini(wav: ByteArray, lang: Lang, mime: String): Caption {
+    private fun gemini(wav: ByteArray, lang: Lang, mime: String, budgetMs: Long = 20000): Caption {
         val langRule = when (lang.id) {
             "auto" -> "اكتشف اللغة لحالك واكتب بنفس اللغة يلي انحكت فيها."
             "lb" -> "الحكي باللهجة اللبنانية: اكتبو متل ما بينلفظ ولا تحوّلو لفصحى."
@@ -167,7 +167,7 @@ class OnlineEngine(private val p: Prefs) {
                     .put("data", Base64.encodeToString(wav, Base64.NO_WRAP)))))
         )).put("generationConfig", JSONObject().put("temperature", 0))
 
-        val text = geminiAny(reqJson)
+        val text = geminiAny(reqJson, budgetMs)
         val m = Regex("^\\s*\\[([a-zA-Z-]{2,6})]\\s*").find(text)
         val code = m?.groupValues?.get(1)?.lowercase()
         if (code == "none") return Caption("", null)
@@ -176,21 +176,32 @@ class OnlineEngine(private val p: Prefs) {
     }
 
     /** بيجرّب كذا موديل Gemini، ومع إعادة محاولة إذا الخدمة مزحومة (503) */
-    private fun geminiAny(req: JSONObject): String {
+    /** بيجرّب Gemini بس ضمن وقت محدّد (budget)، بلا ما يعلق دقايق */
+    private fun geminiAny(req: JSONObject, budgetMs: Long = 25000): String {
         var last: Exception? = null
-        for (m in listOf(p.geminiModel, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite").distinct()) {
+        val deadline = System.currentTimeMillis() + budgetMs
+        for (m in listOf(p.geminiModel, "gemini-3.5-flash-lite").distinct()) {
             for (attempt in 0..1) {
-                try { return geminiCall(m, req) } catch (e: Exception) {
+                val left = deadline - System.currentTimeMillis()
+                if (left < 2000) throw RuntimeException(friendly(last ?: RuntimeException("Gemini بطيء هلق")))
+                try { return geminiCall(m, req, left.toInt()) } catch (e: Exception) {
                     last = e
                     val msg = e.message ?: ""
                     if (msg.contains("HTTP 503") || msg.contains("HTTP 429") || msg.contains("HTTP 500")) {
-                        if (attempt == 0) Thread.sleep(1200) else break
+                        if (attempt == 0) Thread.sleep(600) else break
                     } else break
                 }
             }
         }
         throw RuntimeException(friendly(last))
     }
+
+    /** للـ Share: كل مزوّد لحالو، حتى نشغّلهن مع بعض */
+    fun groqFile(bytes: ByteArray, filename: String, mime: String, lang: Lang): String =
+        groq(bytes, lang, "", filename, mime).text
+
+    fun geminiFile(bytes: ByteArray, mime: String, lang: Lang): String =
+        gemini(bytes, lang, if (mime.startsWith("audio/") || mime.startsWith("video/")) mime else "audio/ogg", 45000).text
 
     private fun friendly(e: Exception?): String {
         val m = e?.message ?: ""
@@ -202,13 +213,13 @@ class OnlineEngine(private val p: Prefs) {
         }
     }
 
-    private fun geminiCall(model: String, req: JSONObject): String {
+    private fun geminiCall(model: String, req: JSONObject, timeoutMs: Int = 30000): String {
         val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 10000
-            readTimeout = 60000
+            readTimeout = timeoutMs
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("x-goog-api-key", p.geminiKey)
         }

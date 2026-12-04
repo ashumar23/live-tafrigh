@@ -11,8 +11,8 @@ android {
         applicationId = "com.tafrigh.live"
         minSdk = 29          // Android 10: أقل نسخة بتسمح نسمع صوت البرامج التانية
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
         // مفتاح Groq مدمج (من GitHub Secrets وقت البناء)
         buildConfigField("String", "GROQ_KEY", "\"${System.getenv("GROQ_KEY") ?: ""}\"")
         buildConfigField("String", "GEMINI_KEY", "\"${System.getenv("GEMINI_KEY") ?: ""}\"")
